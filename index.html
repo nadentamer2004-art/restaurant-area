@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fine Dining Restaurant with A-Frame</title>
+<script src="https://aframe.io/releases/1.6.0/aframe.min.js"></script>
+<style>body{margin:0}#panel{position:fixed;z-index:9999;top:8px;left:8px;max-width:calc(100% - 32px);display:flex;flex-wrap:wrap;gap:4px;color:#3b352d;background:#fbf6ece6;padding:8px;border-radius:12px;font:14px sans-serif}#design{display:flex;flex-wrap:wrap;gap:4px}#design[hidden],[hidden]{display:none}button{padding:9px 11px;border:1px solid #cbb89a;border-radius:8px;background:#fff}</style>
+</head>
+<body>
+<div id="panel"><span id="design"><button onclick="chairs('#6F7450')">Olive chairs</button><button onclick="chairs('#A89684')">Taupe chairs</button><button onclick="layout(0)">Layout A</button><button onclick="layout(1)">Layout B</button><button onclick="wall('#D8C7AE')">Beige wall</button><button onclick="wall('#8C9075')">Green wall</button><button onclick="night(!isNight)">Day / Evening</button><button onclick="resetRoom()">Reset</button></span><button id="enter">Enter VR</button><button id="exit" hidden>Exit VR</button><button id="reset" hidden>Recenter</button><span id="status"></span></div>
+
+<a-scene vr-mode-ui="enabled: false" background="color: #D9E8F0" light="defaultLightsEnabled: false" shadow="type: pcfsoft">
+  <a-entity id="room"></a-entity>
+  <a-camera id="view" position="0 1.6 0.35" look-controls="magicWindowTrackingEnabled: false" wasd-controls="acceleration: 18"></a-camera>
+</a-scene>
+
+<script>
+let isNight=false, mats={}, lights={}, centre;
+function chairs(c){mats.seat.color.set(c);}
+function wall(c){mats.back.color.set(c);}
+function layout(b){centre.rotation.y=b?Math.PI/2:0;}
+function night(n){isNight=n;lights.hemi.intensity=n?.35:1;lights.sun.intensity=n?.25:1.1;lights.lamps.forEach(l=>l.intensity=n?2.2:.9);document.querySelector('a-scene').setAttribute('background','color',n?'#1E1A17':'#E9E1D3');}
+function resetRoom(){chairs('#6F7450');wall('#D8C7AE');layout(0);night(false);}
+function build(){
+const T=AFRAME.THREE, G=new T.Group();
+
+// Procedural textures: light greyscale detail, tinted by each material colour
+function tex(kind,rx,ry){
+  const c=document.createElement('canvas');c.width=c.height=512;const x=c.getContext('2d');
+  x.fillStyle='#f2f2f2';x.fillRect(0,0,512,512);
+  if(kind==='wood'||kind==='floor'){
+    if(kind==='floor')for(let i=0;i<8;i++){const v=222+Math.random()*30;x.fillStyle=`rgb(${v},${v},${v})`;x.fillRect(i*64,0,63,512);x.fillStyle='#999';x.fillRect(i*64,(i*197)%512,64,2);}
+    for(let i=0;i<260;i++){x.strokeStyle=`rgba(90,70,50,${Math.random()*.16})`;x.lineWidth=Math.random()*2+.5;let p=Math.random()*512;x.beginPath();x.moveTo(p,0);x.bezierCurveTo(p+9,170,p-9,340,p,512);x.stroke();}
+  }else{
+    const n=kind==='fabric'?22000:5000;
+    for(let i=0;i<n;i++){x.fillStyle=Math.random()<.5?'#fff':'#bbb';x.fillRect(Math.random()*512,Math.random()*512,kind==='fabric'?4:2,2);}
+  }
+  const t=new T.CanvasTexture(c);t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(rx,ry);t.colorSpace=T.SRGBColorSpace;t.anisotropy=8;return t;
+}
+const wood=tex('wood',1,1), cloth=tex('fabric',3,3), paint=tex('paint',3,2), planks=tex('floor',3,1);
+const M=(color,map,rough=.8,extra={})=>new T.MeshStandardMaterial({color,map,roughness:rough,bumpMap:map,bumpScale:.3,...extra});
+const oak=M('#B9905F',wood,.5),walnut=M('#5A3D2A',wood,.42),stone=M('#D9CFBF',paint,.25),ivory=M('#F4EEE2',cloth,.9),gyp=M('#F3ECE0',paint,.95),
+ brass=M('#B9975B',null,.28,{metalness:.75,emissive:'#2A1F0C'}),leafG=M('#6E7D52',null,.8),pot=M('#8A6F58',paint,.9),
+ glass=new T.MeshPhysicalMaterial({color:'#EAF4F4',transparent:true,opacity:.28,roughness:.04,side:T.DoubleSide,depthWrite:false}),
+ glow=new T.MeshBasicMaterial({color:'#FFD093'});
+mats.seat=M('#6F7450',cloth,.95);mats.back=M('#D8C7AE',paint,.95);
+function add(geo,m,x,y,z,parent=G){const o=new T.Mesh(geo,m);o.position.set(x,y,z);o.castShadow=o.receiveShadow=true;parent.add(o);return o;}
+// Box with softened edges
+function B(w,h,d,x,y,z,m,r=.012,p=G){
+  r=Math.min(r,w/2,h/2,d/2);const g=new T.BoxGeometry(w,h,d,6,6,6),a=g.attributes.position,n=g.attributes.normal,s=[w,h,d],v=[0,0,0];
+  for(let i=0;i<a.count;i++){
+    v[0]=a.getX(i);v[1]=a.getY(i);v[2]=a.getZ(i);
+    const inner=[],q=v.map((c,k)=>{const H=s[k]/2,j=Math.round((c/s[k]+.5)*6),L=[-H,-H+r*.3,-H+r,0,H-r,H-r*.3,H];inner[k]=Math.max(-H+r,Math.min(H-r,L[j]));return L[j];});
+    const e=new T.Vector3(q[0]-inner[0],q[1]-inner[1],q[2]-inner[2]);
+    if(e.lengthSq()>1e-10){e.normalize();a.setXYZ(i,inner[0]+e.x*r,inner[1]+e.y*r,inner[2]+e.z*r);n.setXYZ(i,e.x,e.y,e.z);}else a.setXYZ(i,...q);
+  }
+  return add(g,m,x,y,z,p);
+}
+const C=(rt,rb,h,x,y,z,m,p=G)=>add(new T.CylinderGeometry(rt,rb,h,24),m,x,y,z,p);
+function S(r,x,y,z,m,sx=1,sy=1,sz=1,p=G){const o=add(new T.SphereGeometry(r,24,16),m,x,y,z,p);o.scale.set(sx,sy,sz);return o;}
+
+const lathe=(pts,m,x,y,z,p=G)=>add(new T.LatheGeometry(pts.map(a=>new T.Vector2(...a)),32),m,x,y,z,p);
+const group=(x,z,p=G)=>{const g=new T.Group();g.position.set(x,0,z);p.add(g);return g;};
+
+// Shell: original 5 x 4 m floor and 3 m walls
+B(5,.1,4,0,-.05,-2,M('#A98562',planks,.38),0);
+B(5,3,.1,0,1.5,-4,mats.back,0);
+[-2.5,2.5].forEach(x=>B(.1,3,4,x,1.5,-2,M('#CDBBA1',paint,.95),0));
+B(5,.1,.02,0,.05,-3.94,walnut);[-2.44,2.44].forEach(x=>B(.02,.1,4,x,.05,-2,walnut));
+
+// Ceiling with dropped border and warm cove
+B(5,.08,4.2,0,3.05,-1.9,gyp,0).castShadow=false;
+[[0,-3.75,4.9,.4],[0,-.1,4.9,.4],[-2.25,-1.92,.4,3.3],[2.25,-1.92,.4,3.3]].forEach(([x,z,w,d])=>B(w,.09,d,x,2.89,z,gyp).castShadow=false);
+[[0,-3.52,4,.02],[0,-.33,4,.02],[-2.02,-1.92,.02,3.2],[2.02,-1.92,.02,3.2]].forEach(([x,z,w,d])=>B(w,.015,d,x,2.94,z,glow,0));
+
+// Arched niches with brass sconces
+[-1.35,0,1.35].forEach(x=>{const a=new T.Shape();a.moveTo(-.42,0);a.lineTo(-.42,1);a.absarc(0,1,.42,Math.PI,0,true);a.lineTo(.42,0);
+ add(new T.ShapeGeometry(a,32),M('#B7A289',paint,.95),x,.9,-3.946);
+ C(.025,.025,.22,x,1.85,-3.92,brass);S(.07,x,2.02,-3.89,glow,1,1,.7);});
+
+// Channel-tufted banquette
+B(4.5,.3,.55,0,.15,-3.67,walnut);
+for(let i=0;i<15;i++){const x=-2.1+i*.3;B(.297,.16,.55,x,.38,-3.66,mats.seat,.05);B(.295,.62,.16,x,.76,-3.86,mats.seat,.07);}
+B(4.52,.04,.2,0,1.09,-3.86,walnut);
+
+// Fluted oak panelling, left wall
+for(let i=0;i<30;i++)C(.033,.033,1.9,-2.44,1.05,-3.25+i*.085,oak);
+B(.09,.05,2.55,-2.42,2.03,-2.02,walnut);
+
+// Walnut wine and display shelving, right wall
+B(.36,.8,1.7,2.26,.4,-2.3,walnut);
+[-2.72,-2.3,-1.88].forEach(z=>B(.02,.62,.39,2.07,.42,z,oak));
+B(.42,.035,1.74,2.24,.82,-2.3,stone);
+[1.35,1.82].forEach(y=>B(.22,.035,1.7,2.34,y,-2.3,walnut));
+const wine=M('#26301F',null,.15);
+for(let i=0;i<7;i++)lathe([[0,0],[.038,0],[.038,.18],[.013,.23],[.013,.3],[0,.3]],wine,2.33,1.368,-3+i*.1);
+[[.84,-1.75,1.3],[1.84,-2.9,1],[1.84,-1.8,.8]].forEach(([y,z,k])=>lathe([[0,0],[.05,0],[.09,.1],[.04,.2],[.05,.24]].map(([a,b])=>[a*k,b*k]),ivory,2.29,y,z));
+
+// Olive trees in the front corners
+[[-2.1,-.85],[2.1,-.9]].forEach(([x,z])=>{lathe([[0,0],[.14,0],[.2,.36],[.17,.38]],pot,x,0,z);C(.018,.03,1,x,.8,z,walnut);
+ const l=new T.InstancedMesh(new T.SphereGeometry(.045,8,6),leafG,240),d=new T.Object3D();
+ for(let i=0;i<240;i++){const v=new T.Vector3().randomDirection().multiplyScalar(.3*Math.cbrt(Math.random()));d.position.set(x+v.x,1.42+v.y*1.2,z+v.z);d.rotation.set(Math.random()*6,Math.random()*6,0);d.scale.set(.45,.15,1);d.updateMatrix();l.setMatrixAt(i,d.matrix);}
+ l.castShadow=true;G.add(l);});
+
+// Curved-back dining chair; faces local -z
+function chair(x,z,ry,p=G){const g=group(x,z,p);g.rotation.y=ry;
+ C(.23,.22,.09,0,.45,0,mats.seat,g);
+ const a=new T.Shape();a.absarc(0,0,.265,Math.PI*1.12,Math.PI*1.88,false);a.absarc(0,0,.215,Math.PI*1.88,Math.PI*1.12,true);
+ add(new T.ExtrudeGeometry(a,{depth:.26,bevelSize:.012,bevelThickness:.012,curveSegments:24}),mats.seat,0,.62,0,g).rotation.x=-Math.PI/2;
+ [-1,1].forEach(i=>[-1,1].forEach(k=>C(.022,.013,.43,i*.15,.215,k*.15,walnut,g)));
+ [-.17,.17].forEach(i=>C(.012,.012,.2,i,.56,.15,walnut,g));}
+
+// Laid place: plate, napkin, cutlery, wine glass
+function place(g,a){const s=group(0,0,g);s.rotation.y=a;
+ C(.12,.09,.014,0,.762,.24,ivory,s);B(.09,.012,.12,0,.775,.24,mats.seat,.005,s);
+ [-.15,.14,.165].forEach(x=>B(.012,.005,.17,x,.758,.24,brass,.002,s));
+ lathe([[0,0],[.035,0],[.005,.008],[.005,.09],[.038,.12],[.04,.16],[.033,.19]],glass,.15,.755,.11,s);}
+function table(g,r,top){C(r,r,.04,0,.735,0,top,g);C(.05,.09,.7,0,.36,0,brass,g);C(r*.6,r*.62,.03,0,.015,0,walnut,g);
+ C(.035,.035,.06,0,.785,0,glass,g);S(.012,0,.81,0,glow,1,1.8,1,g);}
+
+[[-1.35,oak],[1.35,walnut]].forEach(([x,m])=>{const g=group(x,-2.95);table(g,.37,m);place(g,0);place(g,Math.PI);chair(x,-2.35,0);});
+centre=group(0,-1.55);table(centre,.42,stone);
+[-1,1].forEach(k=>{place(centre,k*Math.PI/2);chair(k*.65,0,k*Math.PI/2,centre);});
+
+// Brass dome pendants and lights
+lights.lamps=[[-1.35,-2.95,1.75],[0,-1.55,1.9],[1.35,-2.95,1.75]].map(([x,z,y])=>{
+ C(.004,.004,2.97-y-.17,x,(2.97+y+.17)/2,z,walnut).castShadow=false;
+ lathe([[.2,0],[.18,.08],[.11,.15],[.025,.18]],M('#A8854C',null,.35,{metalness:.7,side:T.DoubleSide,emissive:'#35250E'}),x,y,z).castShadow=false;
+ S(.05,x,y+.04,z,glow).castShadow=false;
+ const l=new T.PointLight('#FFBC75',.9,4);l.position.set(x,y-.04,z);G.add(l);return l;});
+lights.hemi=new T.HemisphereLight('#FFF4E4','#6E5642',1);
+const sun=lights.sun=new T.DirectionalLight('#FFE8C8',1.1);sun.position.set(1.5,4,1.2);sun.target.position.set(-.3,0,-2.5);
+sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);sun.shadow.normalBias=.02;sun.shadow.bias=-.0004;sun.shadow.radius=4;
+Object.assign(sun.shadow.camera,{left:-4,right:4,top:4,bottom:-4});
+G.add(lights.hemi,sun,sun.target);
+document.querySelector('#room').setObject3D('mesh',G);night(false);
+}
+
+const scene=document.querySelector('a-scene'), view=document.querySelector('#view');
+const enter=document.querySelector('#enter'), exit=document.querySelector('#exit'), reset=document.querySelector('#reset'), status=document.querySelector('#status');
+function start(){
+ build();
+ const T=AFRAME.THREE, renderer=scene.renderer, stereo=new T.StereoCamera();
+ renderer.shadowMap.enabled=true;
+ stereo.eyeSep=0.064; stereo.aspect=0.5;
+ const original=renderer.render.bind(renderer), size=new T.Vector2();
+ let active=false, saved, raw=null, reference=null;
+ const euler=new T.Euler(), q=new T.Quaternion(), z=new T.Vector3(0,0,1), fix=new T.Quaternion(-Math.sqrt(.5),0,0,Math.sqrt(.5));
+ const rad=T.MathUtils.degToRad;
+ function orientation(e){
+  if(e.alpha==null||e.beta==null||e.gamma==null)return;
+  const angle=screen.orientation?.angle ?? window.orientation ?? 0;
+  euler.set(rad(e.beta),rad(e.alpha),-rad(e.gamma),'YXZ');
+  raw=new T.Quaternion().setFromEuler(euler).multiply(fix).multiply(q.setFromAxisAngle(z,-rad(angle)));
+  if(!reference){reference=raw.clone();status.textContent='Tracking active';}
+  view.object3D.quaternion.copy(saved.rotation).multiply(reference.clone().invert().multiply(raw));
+ }
+ // Render the same scene from two separated eye cameras.
+ renderer.render=function(world,camera){
+  if(!active || camera!==scene.camera)return original(world,camera);
+  camera.updateMatrixWorld(true); stereo.update(camera);
+  renderer.getSize(size); const w=Math.floor(size.x/2), h=size.y;
+  renderer.setScissorTest(true);
+  renderer.setViewport(0,0,w,h);renderer.setScissor(0,0,w,h);original(world,stereo.cameraL);
+  renderer.setViewport(w,0,size.x-w,h);renderer.setScissor(w,0,size.x-w,h);original(world,stereo.cameraR);
+  renderer.setScissorTest(false);renderer.setViewport(0,0,size.x,h);
+ };
+ enter.onclick=async()=>{
+  if(!window.isSecureContext){status.textContent='Use HTTPS for sensors';return;}
+  if(!window.DeviceOrientationEvent){status.textContent='Orientation unavailable';return;}
+  try{if(typeof DeviceOrientationEvent.requestPermission==='function' && await DeviceOrientationEvent.requestPermission()!=='granted'){status.textContent='Permission denied';return;}}catch(e){status.textContent='Sensor permission failed';return;}
+  saved={rotation:view.object3D.quaternion.clone()}; reference=null;raw=null;
+  view.setAttribute('look-controls','enabled',false);view.setAttribute('wasd-controls','enabled',false);
+  active=true;document.querySelector("#design").hidden=true;enter.hidden=true;exit.hidden=false;reset.hidden=false;status.textContent='Waiting for sensor data; hold phone horizontally';
+  window.addEventListener('deviceorientation',orientation);
+ };
+ reset.onclick=()=>{if(raw)reference=raw.clone();};
+ exit.onclick=()=>{active=false;window.removeEventListener('deviceorientation',orientation);view.object3D.quaternion.copy(saved.rotation);view.setAttribute('look-controls','enabled',true);view.setAttribute('wasd-controls','enabled',true);document.querySelector("#design").hidden=false;enter.hidden=false;exit.hidden=true;reset.hidden=true;status.textContent='Normal view';};
+}
+if(scene.hasLoaded)start();else scene.addEventListener('loaded',start);
+</script>
+</body>
+</html>
